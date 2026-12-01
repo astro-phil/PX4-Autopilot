@@ -57,7 +57,7 @@ extern const mlp::Layer kLayers[kNumLayers];
 extern const float kObservationMean[kInputSize];
 extern const float kObservationStd[kInputSize];
 
-// Training environment (defaults of the flying-wing waypoint environment)
+// Training environment (env.yaml)
 static constexpr float kPolicyRate = 20.0f; // [Hz] rate the policy was trained at
 static constexpr float kAirspeedErrorScale = 2.0f; // airspeed error that normalizes the observation [m/s]
 static constexpr float kAltitudeErrorScale = 20.0f; // altitude error that normalizes the observation [m]

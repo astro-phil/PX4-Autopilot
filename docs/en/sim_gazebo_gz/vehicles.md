@@ -153,6 +153,22 @@ The difference between the Advanced Plane and the "regular plane" lies in the Li
 
 :::
 
+### Flying Wing
+
+A small (232 g, 0.59 m span) flying wing with two elevons and two pusher motors.
+Besides the usual simulated sensors it has a GNSS receiver and an I2C airspeed sensor with its pitot tube at the nose.
+
+```sh
+make px4_sitl gz_flying_wing
+```
+
+The aerodynamics use the _Advanced Lift Drag_ plugin. Its coefficients are fitted to a per-surface wing model (wings with elevons as flaps, fins and fuselage); trim and stall speed match that model closely, while post-stall drag is underestimated.
+The propellers model static thrust only, so thrust does not fall off with airspeed.
+
+The vehicle rests 8° nose-up on a small nose skid and lifts off without rotating, which stands in for a hand launch.
+For automatic landings use a mission landing or RTL with [RTL_LAND_DELAY](../advanced_config/parameter_reference.md#RTL_LAND_DELAY) set to `0`.
+In _Land_ mode without a distance sensor, the vehicle has no landing altitude to flare at.
+
 ## VTOL
 
 ### Standard VTOL

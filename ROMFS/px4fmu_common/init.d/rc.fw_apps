@@ -24,6 +24,11 @@ airspeed_selector start
 #
 fw_autotune_attitude_control start
 
+if param compare -s FW_NN_EN 1
+then
+	fw_nn_control start
+fi
+
 #
 # Start Land Detector.
 #

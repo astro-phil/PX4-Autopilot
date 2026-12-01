@@ -1,0 +1,102 @@
+module_name: fw_nn_control
+parameters:
+- group: Neural Control
+  definitions:
+    FW_NN_EN:
+      description:
+        short: Start the fixed-wing neural network control on boot
+      type: boolean
+      default: 1
+      reboot_required: true
+    FW_NN_ACT${i}_FUNC:
+      description:
+        short: Role of policy action ${i}
+        long: "Actions with the same role add up, and each role is clamped to -1 to 1 before the mixer. Aileron: positive rolls right. Elevator: positive pitches nose up. Throttle: -1 is off, 0 the trained throttle trim, 1 full. Yaw: positive yaws nose left with differential thrust."
+      type: enum
+      values:
+        0: Disabled
+        1: Throttle
+        2: Aileron
+        3: Elevator
+        4: Yaw
+      num_instances: 4
+      instance_start: 0
+      default: [2, 3, 1, 4]
+    FW_NN_ACT${i}_SCL:
+      description:
+        short: Scale of policy action ${i}
+        long: The action is multiplied by this before it is used. Set a negative value for a policy trained with the opposite sign.
+      type: float
+      decimal: 2
+      increment: 0.01
+      min: -10.0
+      max: 10.0
+      num_instances: 4
+      instance_start: 0
+      default: 1.0
+    FW_NN_THR_MAN:
+      description:
+        short: Pilot throttle in fixed-wing neural control
+        long: If enabled, the throttle stick sets the collective throttle instead of the policy, and the mode requires manual control. The policy still sets the differential thrust for yaw.
+      type: boolean
+      default: 0
+    FW_NN_SV_DEFL:
+      description:
+        short: Elevon deflection at full servo command
+        long: Elevon angle, trailing edge up, at servo command 1, as set in the actuator output configuration (SIM_GZ_SV_MAXA in simulation). The mixer divides the elevon angle by it.
+      type: float
+      unit: deg
+      decimal: 1
+      min: 1.0
+      max: 90.0
+      default: 25.0
+    FW_NN_EL_MIN:
+      description:
+        short: Elevon travel limit, trailing edge down
+        long: Lowest elevon angle the mixer commands, positive trailing edge up. Training used the servo joint limit shrunk by 1 degree.
+      type: float
+      unit: deg
+      decimal: 1
+      min: -90.0
+      max: 0.0
+      default: -14.0
+    FW_NN_EL_MAX:
+      description:
+        short: Elevon travel limit, trailing edge up
+        long: Highest elevon angle the mixer commands, positive trailing edge up. Training used the servo joint limit shrunk by 1 degree.
+      type: float
+      unit: deg
+      decimal: 1
+      min: 0.0
+      max: 90.0
+      default: 24.0
+    FW_NN_WP_RAD:
+      description:
+        short: Waypoint acceptance radius of the neural control
+        long: A waypoint is reached within this horizontal distance (and FW_NN_WP_ALT). The policy was trained with a radius, keep it at the trained value.
+      type: float
+      unit: m
+      decimal: 1
+      min: 0.5
+      max: 200.0
+      default: 2.0
+    FW_NN_WP_ALT:
+      description:
+        short: Waypoint altitude tolerance of the neural control
+        long: A waypoint is only reached within this altitude difference. Set to -1 to disable.
+      type: float
+      unit: m
+      decimal: 1
+      min: -1.0
+      max: 100.0
+      default: 2.0
+    FW_NN_WP_MISS:
+      description:
+        short: Waypoint miss radius of the neural control
+        long: Leaving this horizontal distance of the active waypoint after entering it, without reaching it, misses the waypoint and goes on to the next. Set at or below FW_NN_WP_RAD to disable.
+      type: float
+      unit: m
+      decimal: 1
+      min: 0.0
+      max: 500.0
+      default: 10.0

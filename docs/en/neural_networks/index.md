@@ -19,3 +19,5 @@ The table below provides more detail on the differences.
 | Load policy checkpoints from SD card                             | ✓ Upload via MAVLink FTP                    | ✘ Compiled into firmware                                           |
 | Offboard setpoints                                               | ✓ MAVLink                                   | ✘                                                                  |
 | Internal Trajectory Generator                                    | ✓ (Position, Lissajous)                     | ✘                                                                  |
+
+For fixed-wing vehicles, [FW Neural Network Control](../neural_networks/fw_neural_network_control.md)<Badge type="warning" text="Experimental" /> runs a small MLP waypoint policy, exported from Isaac Lab, that flies the uploaded mission.

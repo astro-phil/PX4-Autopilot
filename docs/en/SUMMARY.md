@@ -928,6 +928,7 @@
       - [MC NN Control Module (Generic)](neural_networks/mc_neural_network_control.md)
         - [Neural Network Module Utilities](neural_networks/nn_module_utilities.md)
         - [TensorFlow Lite Micro (TFLM)](neural_networks/tflm.md)
+      - [FW NN Control Module (Template)](neural_networks/fw_neural_network_control.md)
       - [RAPTOR Adaptive RL NN Module](neural_networks/raptor.md)
     - [Installing driver for Intel RealSense R200](advanced/realsense_intel_driver.md)
     - [Switching State Estimators](advanced/switching_state_estimators.md)

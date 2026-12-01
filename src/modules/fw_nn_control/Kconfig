@@ -1,0 +1,12 @@
+menuconfig MODULES_FW_NN_CONTROL
+	bool "fw_nn_control"
+	default n
+	---help---
+		Enable support for fw_nn_control, fixed-wing neural network control
+
+menuconfig USER_FW_NN_CONTROL
+	bool "fw_nn_control running as userspace module"
+	default y
+	depends on BOARD_PROTECTED && MODULES_FW_NN_CONTROL
+	---help---
+		Put fw_nn_control in userspace memory

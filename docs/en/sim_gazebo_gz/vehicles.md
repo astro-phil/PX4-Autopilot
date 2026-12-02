@@ -166,6 +166,7 @@ The aerodynamics use the _Advanced Lift Drag_ plugin. Its coefficients are fitte
 The propellers model static thrust only, so thrust does not fall off with airspeed.
 
 The vehicle rests 8° nose-up on a small nose skid and lifts off without rotating, which stands in for a hand launch.
+It flies in the [Flying Field](../sim_gazebo_gz/worlds.md#flying-field) world by default, with a chase camera that turns with the wing's heading but does not roll or pitch with it.
 For automatic landings use a mission landing or RTL with [RTL_LAND_DELAY](../advanced_config/parameter_reference.md#RTL_LAND_DELAY) set to `0`.
 In _Land_ mode without a distance sensor, the vehicle has no landing altitude to flare at.
 

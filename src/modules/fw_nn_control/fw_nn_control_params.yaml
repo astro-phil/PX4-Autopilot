@@ -73,13 +73,13 @@ parameters:
     FW_NN_WP_RAD:
       description:
         short: Waypoint acceptance radius of the neural control
-        long: A waypoint is reached within this horizontal distance (and FW_NN_WP_ALT). The policy was trained with a radius, keep it at the trained value.
+        long: A waypoint is reached within this horizontal distance (and FW_NN_WP_ALT). Keep it at the trained value, the top curriculum level.
       type: float
       unit: m
       decimal: 1
       min: 0.5
       max: 200.0
-      default: 2.0
+      default: 5.0
     FW_NN_WP_ALT:
       description:
         short: Waypoint altitude tolerance of the neural control
@@ -89,14 +89,14 @@ parameters:
       decimal: 1
       min: -1.0
       max: 100.0
-      default: 2.0
+      default: 3.0
     FW_NN_WP_MISS:
       description:
         short: Waypoint miss radius of the neural control
-        long: Leaving this horizontal distance of the active waypoint after entering it, without reaching it, misses the waypoint and goes on to the next. Set at or below FW_NN_WP_RAD to disable.
+        long: Leaving this horizontal distance of the active waypoint after entering it, without reaching it, misses the waypoint and goes on to the next, whose leg then starts at the missed waypoint. Set at or below FW_NN_WP_RAD to disable.
       type: float
       unit: m
       decimal: 1
       min: 0.0
       max: 500.0
-      default: 10.0
+      default: 20.0

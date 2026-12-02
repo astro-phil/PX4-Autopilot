@@ -7,8 +7,8 @@ This is an experimental module.
 Use at your own risk.
 :::
 
-The Fixed-wing Neural Network module (`fw_nn_control`) runs a small, pre-trained multilayer perceptron (MLP) as a fixed-wing controller that flies the waypoints of an uploaded mission.
-The network replaces the whole controller stack: it observes the errors to the active waypoint and the flight state, and its actions go through the same elevon and differential-thrust mixer as in training to the servos and motors.
+The Fixed-wing Neural Network module (`fw_nn_control`) runs a small, pre-trained multilayer perceptron (MLP) as a fixed-wing controller that flies the waypoints of an uploaded mission along the legs between them.
+The network replaces the whole controller stack: it observes its track errors to the active leg and the flight state, and its actions go through the same elevon and differential-thrust mixer as in training to the servos and motors.
 
 The module is written for a waypoint policy trained in [Isaac Lab](https://isaac-sim.github.io/IsaacLab/) for a twin-motor flying wing with two elevons, and is tested on the Gazebo [Flying Wing](../sim_gazebo_gz/vehicles.md#flying-wing).
 It does not use [TensorFlow Lite Micro](../neural_networks/tflm.md): the weights are exported into C++ source and run by a few lines of dense-layer code, which keeps the module small and free of dependencies.
@@ -37,38 +37,53 @@ The module is started by [`rc.fw_apps`](https://github.com/PX4/PX4-Autopilot/blo
    A preceding _Change Speed_ item sets the target airspeed of the waypoints that follow it, otherwise the target airspeed is `FW_AIRSPD_TRIM`.
    Other items are ignored, and a landing pattern is not needed.
 1. Take off and fly in any other mode, for example a normal takeoff followed by _Hold_.
-1. Switch to the _FW Neural Control_ flight mode (for example `commander mode ext1` in the PX4 shell, or from the ground station).
+1. Switch to the _Neural Control_ flight mode (for example `commander mode ext1` in the PX4 shell, or from the ground station).
 
-The module registers _FW Neural Control_ with the commander in the same way as an [external mode](../ros2/px4_ros2_control_interface.md).
+The module registers _Neural Control_ with the commander in the same way as an [external mode](../ros2/px4_ros2_control_interface.md).
 While the mode is active the module publishes `actuator_servos` and `actuator_motors` itself, and the PX4 controllers and control allocation stop publishing them.
+
+The policy flies the active leg: the straight 3D line from the previous waypoint to the active one, as a PX4 mission defines it.
+The first leg starts at the position where the mode is entered, as the first leg in training starts at the launch point.
+Enter the mode roughly heading towards the first waypoint: training launched within 60° of the first leg.
 
 Waypoints are sequenced as in training.
 A waypoint is reached within the horizontal distance `FW_NN_WP_RAD` and the altitude difference `FW_NN_WP_ALT` of it.
-It is missed when the vehicle has come within `FW_NN_WP_MISS` and leaves that distance again without reaching it: training ends the episode on a miss, the module goes on to the next waypoint.
+It is missed when the vehicle has come within `FW_NN_WP_MISS` and leaves that distance again without reaching it: training ends the episode on a miss, the module goes on to the next waypoint, whose leg then starts at the missed one.
 After the last waypoint the vehicle switches to _Hold_.
 
-Keep the mission within what the policy was trained on: legs of a similar length, altitude steps and target airspeeds within the training ranges, and keep `FW_NN_WP_RAD` and `FW_NN_WP_ALT` at the trained values.
+Keep the mission within what the policy was trained on: legs of a similar length, turns, altitude steps and target airspeeds within the training ranges.
+The defaults of `FW_NN_WP_RAD`, `FW_NN_WP_ALT` and `FW_NN_WP_MISS` are the top level of the training curriculum.
 A mission changed in flight takes effect the next time the mode is entered.
 
 The mode is unavailable without a trained policy, a mission with at least one waypoint, a global position, and a home position.
+
+::: info
+The commander keeps the slot of an external mode by its name (`COM_MODEn_HASH`), so the mode keeps its number across reboots.
+After the mode is renamed, for example by a firmware update, it gets the next free slot (`ext2` instead of `ext1`).
+Ground stations list the mode by its name, which is not affected.
+:::
 
 ## Observations
 
 The observations are computed as the training environment computes them, in its frames: body FLU (x forward, y left, z up) and world z up.
 The module converts the PX4 estimates (body FRD and world NED) before feeding them to the network.
-The vector has 14 elements, built in [`observations.hpp`](https://github.com/PX4/PX4-Autopilot/blob/main/src/modules/fw_nn_control/observations.hpp):
+The vector has 16 elements, built in [`observations.hpp`](https://github.com/PX4/PX4-Autopilot/blob/main/src/modules/fw_nn_control/observations.hpp):
 
-| Index | Observation                                                                           |
-| ----- | ------------------------------------------------------------------------------------- |
-| 0     | (target airspeed - true airspeed) / airspeed error scale                              |
-| 1     | Altitude error to the waypoint, capped, / altitude error scale                        |
-| 2-3   | Cos and sin of the bearing to the waypoint relative to the nose, positive to the left |
-| 4     | Horizontal distance to the waypoint, capped, / cap                                    |
-| 5     | True airspeed [m/s]                                                                   |
-| 6-8   | Unit gravity direction in body FLU: (0, 0, -1) with the wings level                   |
-| 9-11  | Body rates in body FLU / body rate scale                                              |
-| 12    | Climb rate [m/s]                                                                      |
-| 13    | 1 / height above the ground, with the height clamped from below                       |
+| Index | Observation                                                                                    |
+| ----- | ---------------------------------------------------------------------------------------------- |
+| 0     | (target airspeed - true airspeed) / airspeed error scale                                       |
+| 1     | Cross-track offset of the leg (positive: leg to the left), capped, / track error scale         |
+| 2     | Height of the leg above the aircraft at its along-track position, capped, / track error scale  |
+| 3-4   | Cos and sin of the leg course relative to the heading, positive to the left                    |
+| 5     | Climb angle of the leg [rad]                                                                   |
+| 6     | Along-track distance still to fly to the waypoint (negative past it), capped, / distance scale |
+| 7     | True airspeed [m/s]                                                                            |
+| 8-10  | Unit gravity direction in body FLU: (0, 0, -1) with the wings level                            |
+| 11-13 | Body rates in body FLU / body rate scale                                                       |
+| 14    | Climb rate [m/s]                                                                               |
+| 15    | 1 / height above the ground, with the height clamped from below                                |
+
+The leg height is interpolated along the leg and held at its ends.
 
 The height above the ground comes from a distance sensor when one is valid.
 Otherwise the ground is taken as flat at the home altitude.

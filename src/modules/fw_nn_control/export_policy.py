@@ -38,16 +38,17 @@ ACTIVATIONS = {'identity': 'Identity', 'relu': 'Relu', 'tanh': 'Tanh', 'elu': 'E
                'lrelu': 'LeakyRelu'}
 
 # Must match kObservationSize in observations.hpp and kActionSize in actions.hpp
-OBSERVATION_SIZE = 14
+OBSERVATION_SIZE = 16
 ACTION_SIZE = 4
 
 # Training constants: (C++ name, env.yaml key, default, description). None in env.yaml disables a cap,
 # written as -1.
 CONSTANTS = [
     ('kAirspeedErrorScale', 'reward_airspeed_scale_mps', 2.0, 'airspeed error that normalizes the observation [m/s]'),
-    ('kAltitudeErrorScale', 'obs_altitude_error_scale_m', 20.0, 'altitude error that normalizes the observation [m]'),
-    ('kAltitudeErrorCap', 'obs_altitude_error_cap_m', 20.0, 'altitude error the observation saturates at [m], -1 none'),
-    ('kDistanceCap', 'obs_distance_cap_m', 50.0, 'horizontal distance the observation saturates at [m]'),
+    ('kTrackErrorScale', 'obs_track_error_scale_m', 5.0, 'track error that normalizes the observations [m]'),
+    ('kTrackErrorCap', 'obs_track_error_cap_m', 20.0, 'track error the observations saturate at [m], -1 none'),
+    ('kDistanceScale', 'obs_distance_scale_m', 20.0, 'length that normalizes the along-track distance [m]'),
+    ('kDistanceCap', 'obs_distance_cap_m', 80.0, 'along-track distance the observation saturates at [m], -1 none'),
     ('kBodyRateScale', 'obs_body_rate_scale_radps', 2.0, 'body rate that normalizes the observation [rad/s]'),
     ('kInverseHeightMin', 'ground_inverse_height_min_m', 0.1, 'height the inverse height is clamped to [m]'),
     ('kElevonLimit', 'elevon_limit_rad', 0.35, 'elevon deflection for a full-scale mixed command [rad]'),

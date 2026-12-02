@@ -216,8 +216,11 @@ private:
 	MissionWaypoint _waypoints[kMaxWaypoints] {};
 	int _waypoint_count{0};
 
-	// Active waypoint, -1 for none
+	// Active waypoint, -1 for none, and the start of its leg: the waypoint before it, or for -1
+	// the position the mode was entered at
 	int _waypoint_index{-1};
+	int _leg_start_index{-1};
+	matrix::Vector3f _entry_position_ned{};
 	bool _waypoint_approached{false};
 	bool _mission_completed{false};
 

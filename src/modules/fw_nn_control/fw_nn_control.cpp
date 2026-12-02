@@ -51,7 +51,7 @@ ModuleBase::Descriptor FixedWingNeuralNetworkControl::desc{task_spawn, custom_co
 
 namespace
 {
-constexpr char kModeName[] = "FW Neural Control";
+constexpr char kModeName[] = "Neural Control";
 constexpr hrt_abstime kUnavailableReportInterval = 10_s;
 } // namespace
 
@@ -84,7 +84,7 @@ bool FixedWingNeuralNetworkControl::init()
 	}
 
 	if (!(fw_nn::policy::kPolicyRate > 0.f) || !(fw_nn::policy::kAirspeedErrorScale > 0.f)
-	    || !(fw_nn::policy::kAltitudeErrorScale > 0.f) || !(fw_nn::policy::kDistanceCap > 0.f)
+	    || !(fw_nn::policy::kTrackErrorScale > 0.f) || !(fw_nn::policy::kDistanceScale > 0.f)
 	    || !(fw_nn::policy::kBodyRateScale > 0.f) || !(fw_nn::policy::kInverseHeightMin > 0.f)) {
 		PX4_ERR("policy rejected: training constants invalid");
 		return false;
@@ -231,7 +231,7 @@ void FixedWingNeuralNetworkControl::ReplyToArmingCheck(int8_t request_id)
 			 * Export a trained policy with export_policy.py and rebuild.
 			 */
 			events::send(events::ID("fw_nn_control_placeholder_policy"), events::Log::Warning,
-				     "FW neural control: no trained policy, mode unavailable");
+				     "Neural control: no trained policy, mode unavailable");
 
 		} else if (_mission_loaded && (_waypoint_count == 0)) {
 			_last_unavailable_report = hrt_absolute_time();
@@ -241,7 +241,7 @@ void FixedWingNeuralNetworkControl::ReplyToArmingCheck(int8_t request_id)
 			 * at least one waypoint.
 			 */
 			events::send(events::ID("fw_nn_control_no_waypoints"), events::Log::Warning,
-				     "FW neural control: mission has no waypoints, mode unavailable");
+				     "Neural control: mission has no waypoints, mode unavailable");
 		}
 	}
 
@@ -415,6 +415,9 @@ void FixedWingNeuralNetworkControl::StartMission()
 		}
 	}
 
+	// The first leg starts where the mode is entered, as the first leg of training starts at the launch point
+	_leg_start_index = -1;
+	_entry_position_ned = matrix::Vector3f(_local_position.x, _local_position.y, _local_position.z);
 	_waypoint_approached = false;
 	_mission_completed = false;
 }
@@ -428,13 +431,15 @@ void FixedWingNeuralNetworkControl::AdvanceWaypoint(fw_nn::WaypointEvent event)
 		 * goes on to the next waypoint.
 		 */
 		events::send<int16_t>(events::ID("fw_nn_control_waypoint_missed"), events::Log::Warning,
-				      "FW neural control: waypoint {1} missed", _waypoints[_waypoint_index].sequence);
+				      "Neural control: waypoint {1} missed", _waypoints[_waypoint_index].sequence);
 
 	} else {
 		PX4_INFO("waypoint %d reached", _waypoints[_waypoint_index].sequence);
 	}
 
 	if (_waypoint_index + 1 < _waypoint_count) {
+		// The next leg starts at the waypoint just reached or missed, as in a PX4 mission
+		_leg_start_index = _waypoint_index;
 		_waypoint_index++;
 		return;
 	}
@@ -445,7 +450,7 @@ void FixedWingNeuralNetworkControl::AdvanceWaypoint(fw_nn::WaypointEvent event)
 	 * The last waypoint of the mission was reached or missed. The vehicle switches to Hold.
 	 */
 	events::send(events::ID("fw_nn_control_mission_completed"), events::Log::Info,
-		     "FW neural control: mission completed");
+		     "Neural control: mission completed");
 	RequestHold();
 }
 
@@ -525,6 +530,13 @@ void FixedWingNeuralNetworkControl::Step()
 		}
 	}
 
+	matrix::Vector3f leg_start_ned = _entry_position_ned;
+
+	if ((_leg_start_index >= 0) && !WaypointLocal(_leg_start_index, leg_start_ned)) {
+		HoldLastCommand();
+		return;
+	}
+
 	const float waypoint_airspeed = _waypoints[_waypoint_index].airspeed;
 
 	fw_nn::ObservationInputs inputs{};
@@ -533,14 +545,16 @@ void FixedWingNeuralNetworkControl::Step()
 	inputs.attitude = matrix::Quatf(_attitude.q);
 	inputs.angular_velocity_frd = matrix::Vector3f(_angular_velocity.xyz);
 	inputs.true_airspeed = _airspeed_validated.true_airspeed_m_s;
+	inputs.leg_start_ned = leg_start_ned;
 	inputs.waypoint_ned = waypoint_ned;
 	inputs.target_airspeed = PX4_ISFINITE(waypoint_airspeed) ? waypoint_airspeed : _param_fw_airspd_trim.get();
 	inputs.height_above_ground = HeightAboveGround();
 
 	const fw_nn::ObservationScales scales{
 		fw_nn::policy::kAirspeedErrorScale,
-		fw_nn::policy::kAltitudeErrorScale,
-		fw_nn::policy::kAltitudeErrorCap,
+		fw_nn::policy::kTrackErrorScale,
+		fw_nn::policy::kTrackErrorCap,
+		fw_nn::policy::kDistanceScale,
 		fw_nn::policy::kDistanceCap,
 		fw_nn::policy::kBodyRateScale,
 		fw_nn::policy::kInverseHeightMin,
@@ -570,7 +584,7 @@ void FixedWingNeuralNetworkControl::Step()
 		 * leaves it. The network is not run again until the mode has been left.
 		 */
 		events::send(events::ID("fw_nn_control_output_not_finite"), events::Log::Error,
-			     "FW neural control: network output not finite, not running the network");
+			     "Neural control: network output not finite, not running the network");
 		HoldLastCommand();
 		return;
 	}
@@ -701,7 +715,7 @@ void FixedWingNeuralNetworkControl::Run()
 			 * 8 airspeed stale, 9 airspeed not finite.
 			 */
 			events::send<uint8_t>(events::ID("fw_nn_control_observations_invalid"), events::Log::Error,
-					      "FW neural control: observations invalid ({1}), not running the network",
+					      "Neural control: observations invalid ({1}), not running the network",
 					      (uint8_t)_observation_fault);
 			_reported_observation_fault = _observation_fault;
 		}
@@ -804,9 +818,10 @@ int FixedWingNeuralNetworkControl::print_usage(const char *reason)
 Fixed-wing neural network control.
 
 Runs a small multilayer perceptron, exported from Isaac Lab training with export_policy.py,
-registered as the flight mode "FW Neural Control". The policy flies the waypoints of the uploaded
-mission: it observes the errors to the active waypoint and the flight state as in training, and its
-actions [aileron, elevator, throttle, yaw] go through the training mixer to the elevons and motors.
+registered as the flight mode "Neural Control". The policy flies the waypoints of the uploaded
+mission along the legs between them: it observes its track errors to the active leg and the flight
+state as in training, and its actions [aileron, elevator, throttle, yaw] go through the training
+mixer to the elevons and motors. The first leg starts where the mode is entered.
 Waypoints are sequenced as in training (FW_NN_WP_RAD, FW_NN_WP_ALT, FW_NN_WP_MISS); after the last
 one the vehicle switches to Hold. With FW_NN_THR_MAN the pilot sets the throttle.
 

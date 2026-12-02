@@ -359,6 +359,10 @@ where `ARGS` is a list of environment variables including:
 - `PX4_GZ_FOLLOW_OFFSET_X`, `PX4_GZ_FOLLOW_OFFSET_Y`, `PX4_GZ_FOLLOW_OFFSET_Z`:
   Set the relative offset of the follow camera to the vehicle.
 
+- `PX4_GZ_FOLLOW_TARGET_SUFFIX`:
+  Makes the camera follow the model named `<vehicle model><suffix>` instead of the vehicle itself.
+  A vehicle model with the `CameraRigPlugin` creates `<vehicle model>_camera_rig`, which moves with the vehicle and turns with its heading only: with `_camera_rig` the camera stays behind the vehicle without rolling or pitching with it.
+
 - `PX4_NET_INTERFACE`:
   Binds all MAVLink connections to a specific network interface (e.g., `eth0`).
   Useful for containerized environments or multi-NIC systems.

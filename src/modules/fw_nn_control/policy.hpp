@@ -46,7 +46,7 @@ namespace policy
 {
 
 static constexpr bool kIsPlaceholder = false;
-static constexpr int kInputSize = 14;
+static constexpr int kInputSize = 16;
 static constexpr int kOutputSize = 4;
 static constexpr int kNumLayers = 3;
 static constexpr int kMaxWidth = 64;
@@ -60,9 +60,10 @@ extern const float kObservationStd[kInputSize];
 // Training environment (env.yaml)
 static constexpr float kPolicyRate = 20.0f; // [Hz] rate the policy was trained at
 static constexpr float kAirspeedErrorScale = 2.0f; // airspeed error that normalizes the observation [m/s]
-static constexpr float kAltitudeErrorScale = 20.0f; // altitude error that normalizes the observation [m]
-static constexpr float kAltitudeErrorCap = 20.0f; // altitude error the observation saturates at [m], -1 none
-static constexpr float kDistanceCap = 50.0f; // horizontal distance the observation saturates at [m]
+static constexpr float kTrackErrorScale = 5.0f; // track error that normalizes the observations [m]
+static constexpr float kTrackErrorCap = 20.0f; // track error the observations saturate at [m], -1 none
+static constexpr float kDistanceScale = 20.0f; // length that normalizes the along-track distance [m]
+static constexpr float kDistanceCap = 80.0f; // along-track distance the observation saturates at [m], -1 none
 static constexpr float kBodyRateScale = 2.0f; // body rate that normalizes the observation [rad/s]
 static constexpr float kInverseHeightMin = 0.1f; // height the inverse height is clamped to [m]
 static constexpr float kElevonLimit = 0.35f; // elevon deflection for a full-scale mixed command [rad]

@@ -19,7 +19,13 @@
 . ${R}etc/init.d/rc.fw_defaults
 
 PX4_SIMULATOR=${PX4_SIMULATOR:=gz}
-PX4_GZ_WORLD=${PX4_GZ_WORLD:=default}
+PX4_GZ_WORLD=${PX4_GZ_WORLD:=flying_field}
+
+# Chase camera behind the wing, turning with its heading but not rolling or pitching with it
+PX4_GZ_FOLLOW_TARGET_SUFFIX=${PX4_GZ_FOLLOW_TARGET_SUFFIX:=_camera_rig}
+PX4_GZ_FOLLOW_OFFSET_X=${PX4_GZ_FOLLOW_OFFSET_X:=-2.5}
+PX4_GZ_FOLLOW_OFFSET_Y=${PX4_GZ_FOLLOW_OFFSET_Y:=0.0}
+PX4_GZ_FOLLOW_OFFSET_Z=${PX4_GZ_FOLLOW_OFFSET_Z:=0.6}
 PX4_SIM_MODEL=${PX4_SIM_MODEL:=flying_wing}
 
 param set-default SIM_GZ_EN 1

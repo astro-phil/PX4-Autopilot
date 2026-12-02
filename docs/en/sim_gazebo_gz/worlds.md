@@ -34,6 +34,17 @@ Baylands world surrounded by water.
 
 ![Screenshot of Baylands world](../../assets/simulation/gazebo/worlds/baylands.png)
 
+## Flying Field
+
+A grass airfield with a runway along east, hangars, a control tower and houses to the north, a windsock, race pylons, and trees from about 140 m out.
+The runway is visual only: vehicles take off and land on the ground plane.
+
+This is used by the [Flying Wing](../sim_gazebo_gz/vehicles.md#flying-wing) airframe.
+
+[PX4-gazebo-models/main/worlds/flying_field.sdf](https://github.com/PX4/PX4-gazebo-models/blob/main/worlds/flying_field.sdf)
+
+![Screenshot of the Flying Field world: runway, hangars, tower and trees on a grass field](../../assets/simulation/gazebo/worlds/flying_field.png)
+
 ## Lawn
 
 Lawn is a flat green world that is a less-optimized alternative to [rover world](#rover).

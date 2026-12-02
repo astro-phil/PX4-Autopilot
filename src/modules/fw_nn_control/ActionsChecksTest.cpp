@@ -234,3 +234,30 @@ TEST(Checks, EachFault)
 	o.true_airspeed = NAN;
 	EXPECT_EQ(check_observations(o, kNow), ObservationFault::AirspeedNotFinite);
 }
+
+TEST(ActionsChecksTest, AttitudeEnvelope)
+{
+	const AttitudeEnvelope envelope{true, math::radians(60.f), math::radians(30.f), math::radians(-30.f)};
+
+	EXPECT_FALSE(outside_envelope(0.f, 0.f, envelope));
+	EXPECT_FALSE(outside_envelope(math::radians(59.f), math::radians(29.f), envelope));
+	EXPECT_FALSE(outside_envelope(math::radians(-59.f), math::radians(-29.f), envelope));
+
+	EXPECT_TRUE(outside_envelope(math::radians(61.f), 0.f, envelope));
+	EXPECT_TRUE(outside_envelope(math::radians(-61.f), 0.f, envelope));
+	EXPECT_TRUE(outside_envelope(0.f, math::radians(31.f), envelope));
+	EXPECT_TRUE(outside_envelope(0.f, math::radians(-31.f), envelope));
+	EXPECT_TRUE(outside_envelope(NAN, 0.f, envelope));
+	EXPECT_TRUE(outside_envelope(0.f, INFINITY, envelope));
+
+	// Asymmetric pitch range
+	const AttitudeEnvelope nose_down{true, math::radians(60.f), math::radians(20.f), math::radians(-40.f)};
+	EXPECT_FALSE(outside_envelope(0.f, math::radians(-35.f), nose_down));
+	EXPECT_TRUE(outside_envelope(0.f, math::radians(25.f), nose_down));
+
+	// Disabled: never outside
+	AttitudeEnvelope disabled = envelope;
+	disabled.enabled = false;
+	EXPECT_FALSE(outside_envelope(math::radians(170.f), math::radians(80.f), disabled));
+	EXPECT_FALSE(outside_envelope(NAN, NAN, disabled));
+}

@@ -53,6 +53,8 @@ namespace
 {
 constexpr char kModeName[] = "Neural Control";
 constexpr hrt_abstime kUnavailableReportInterval = 10_s;
+// Time the commander has to switch to FW_NN_LIM_MODE before the failsafe takes over
+constexpr hrt_abstime kTakeoverTimeout = 1_s;
 } // namespace
 
 FixedWingNeuralNetworkControl::FixedWingNeuralNetworkControl() :
@@ -149,6 +151,11 @@ void FixedWingNeuralNetworkControl::UpdateParameters()
 	_waypoint_config.radius = _param_fw_nn_wp_rad.get();
 	_waypoint_config.altitude_tolerance = _param_fw_nn_wp_alt.get();
 	_waypoint_config.miss_radius = _param_fw_nn_wp_miss.get();
+
+	_envelope.enabled = _param_fw_nn_lim_en.get();
+	_envelope.roll_max = math::radians(_param_fw_nn_lim_roll.get());
+	_envelope.pitch_max = math::radians(_param_fw_nn_lim_pup.get());
+	_envelope.pitch_min = -math::radians(_param_fw_nn_lim_pdn.get());
 }
 
 void FixedWingNeuralNetworkControl::RegisterMode()
@@ -219,7 +226,11 @@ void FixedWingNeuralNetworkControl::ReplyToArmingCheck(int8_t request_id)
 	reply.can_arm_and_run = !fw_nn::policy::kIsPlaceholder
 				&& MissionReady()
 				&& (_observation_fault == fw_nn::ObservationFault::None)
-				&& !_output_fault;
+				&& !_output_fault
+				&& !_takeover_fault
+				// Not entered outside the envelope. Leaving it in the mode switches to
+				// FW_NN_LIM_MODE instead, so the commander's failsafe does not race that switch.
+				&& (_use_neural || !_outside_envelope);
 
 	// Repeated so the reason is not lost on a link that came up later
 	if (hrt_elapsed_time(&_last_unavailable_report) > kUnavailableReportInterval) {
@@ -232,6 +243,15 @@ void FixedWingNeuralNetworkControl::ReplyToArmingCheck(int8_t request_id)
 			 */
 			events::send(events::ID("fw_nn_control_placeholder_policy"), events::Log::Warning,
 				     "Neural control: no trained policy, mode unavailable");
+
+		} else if (!_use_neural && _outside_envelope) {
+			_last_unavailable_report = hrt_absolute_time();
+			/* EVENT
+			 * @description
+			 * The roll or pitch is outside the range set by FW_NN_LIM_ROLL, FW_NN_LIM_PUP and FW_NN_LIM_PDN.
+			 */
+			events::send(events::ID("fw_nn_control_outside_envelope"), events::Log::Warning,
+				     "Neural control: attitude outside envelope, mode unavailable");
 
 		} else if (_mission_loaded && (_waypoint_count == 0)) {
 			_last_unavailable_report = hrt_absolute_time();
@@ -289,6 +309,51 @@ void FixedWingNeuralNetworkControl::CheckObservations()
 	snapshot.true_airspeed = _airspeed_validated.true_airspeed_m_s;
 
 	_observation_fault = fw_nn::check_observations(snapshot, hrt_absolute_time());
+}
+
+void FixedWingNeuralNetworkControl::CheckEnvelope()
+{
+	const matrix::Eulerf euler{matrix::Quatf(_attitude.q)};
+	_outside_envelope = fw_nn::outside_envelope(euler.phi(), euler.theta(), _envelope);
+}
+
+void FixedWingNeuralNetworkControl::TakeOver()
+{
+	const matrix::Eulerf euler{matrix::Quatf(_attitude.q)};
+	const int32_t mode = _param_fw_nn_lim_mode.get();
+
+	/* EVENT
+	 * @description
+	 * The roll or pitch left the range set by FW_NN_LIM_ROLL, FW_NN_LIM_PUP and FW_NN_LIM_PDN.
+	 * The flight mode set by FW_NN_LIM_MODE takes over.
+	 */
+	events::send<int16_t, int16_t>(events::ID("fw_nn_control_envelope_left"), events::Log::Critical,
+				       "Neural control: attitude envelope left (roll {1} deg, pitch {2} deg), PX4 takes over",
+				       (int16_t)math::degrees(euler.phi()), (int16_t)math::degrees(euler.theta()));
+
+	switch (mode) {
+	case 1:
+		RequestMode(PX4_CUSTOM_MAIN_MODE_AUTO, PX4_CUSTOM_SUB_MODE_AUTO_RTL);
+		break;
+
+	case 2:
+		RequestMode(PX4_CUSTOM_MAIN_MODE_POSCTL, 0);
+		break;
+
+	case 3:
+		RequestMode(PX4_CUSTOM_MAIN_MODE_ALTCTL, 0);
+		break;
+
+	case 4:
+		RequestMode(PX4_CUSTOM_MAIN_MODE_STABILIZED, 0);
+		break;
+
+	default:
+		RequestMode(PX4_CUSTOM_MAIN_MODE_AUTO, PX4_CUSTOM_SUB_MODE_AUTO_LOITER);
+		break;
+	}
+
+	_takeover_requested = hrt_absolute_time();
 }
 
 void FixedWingNeuralNetworkControl::UpdateMission()
@@ -451,17 +516,17 @@ void FixedWingNeuralNetworkControl::AdvanceWaypoint(fw_nn::WaypointEvent event)
 	 */
 	events::send(events::ID("fw_nn_control_mission_completed"), events::Log::Info,
 		     "Neural control: mission completed");
-	RequestHold();
+	RequestMode(PX4_CUSTOM_MAIN_MODE_AUTO, PX4_CUSTOM_SUB_MODE_AUTO_LOITER);
 }
 
-void FixedWingNeuralNetworkControl::RequestHold()
+void FixedWingNeuralNetworkControl::RequestMode(uint8_t main_mode, uint8_t sub_mode)
 {
 	vehicle_command_s command{};
 	command.timestamp = hrt_absolute_time();
 	command.command = vehicle_command_s::VEHICLE_CMD_DO_SET_MODE;
 	command.param1 = 1.f; // custom mode
-	command.param2 = PX4_CUSTOM_MAIN_MODE_AUTO;
-	command.param3 = PX4_CUSTOM_SUB_MODE_AUTO_LOITER;
+	command.param2 = main_mode;
+	command.param3 = sub_mode;
 	command.target_system = _vehicle_status.system_id;
 	command.target_component = _vehicle_status.component_id;
 	command.source_system = _vehicle_status.system_id;
@@ -486,8 +551,11 @@ void FixedWingNeuralNetworkControl::PublishCommands(const fw_nn::ActuatorCommand
 	motors.timestamp_sample = timestamp_sample;
 	motors.reversible_flags = 0;
 
+	// NAN is the disarmed value of the output, for dry tests with FW_NN_MOT_DIS
+	const bool motors_enabled = !_param_fw_nn_mot_dis.get();
+
 	for (int i = 0; i < actuator_motors_s::NUM_CONTROLS; i++) {
-		motors.control[i] = (i < fw_nn::kSides) ? commands.motor[i] : NAN;
+		motors.control[i] = (motors_enabled && (i < fw_nn::kSides)) ? commands.motor[i] : NAN;
 	}
 
 	_actuator_servos_pub.publish(servos);
@@ -581,7 +649,7 @@ void FixedWingNeuralNetworkControl::Step()
 		/* EVENT
 		 * @description
 		 * The last command is repeated and the mode reports itself unable to run so the commander
-		 * leaves it. The network is not run again until the mode has been left.
+		 * leaves it. The mode stays unavailable until another mode is selected.
 		 */
 		events::send(events::ID("fw_nn_control_output_not_finite"), events::Log::Error,
 			     "Neural control: network output not finite, not running the network");
@@ -672,6 +740,7 @@ void FixedWingNeuralNetworkControl::Run()
 	_airspeed_validated_sub.update(&_airspeed_validated);
 	_home_position_sub.update(&_home_position);
 	CheckObservations();
+	CheckEnvelope();
 
 	if (!_use_neural) {
 		// The mission is only reloaded outside the mode, a change in flight takes effect on the next entry
@@ -691,12 +760,28 @@ void FixedWingNeuralNetworkControl::Run()
 		if (!was_neural && _use_neural) {
 			ConfigureMode();
 			StartMission();
+
+			if (_param_fw_nn_mot_dis.get()) {
+				/* EVENT
+				 * @description
+				 * FW_NN_MOT_DIS is set for dry tests: the neural control drives the elevons only.
+				 */
+				events::send(events::ID("fw_nn_control_motors_disabled"), events::Log::Warning,
+					     "Neural control: motors disabled (FW_NN_MOT_DIS)");
+			}
 		}
 	}
 
-	if (!_use_neural || fw_nn::policy::kIsPlaceholder || !MissionReady()) {
-		// A network that misbehaved is trusted again once the mode has been left
+	if (_vehicle_status.nav_state_user_intention != _mode_id) {
+		// A network that misbehaved, or a takeover mode that was not entered, keeps the mode
+		// unavailable until the user selects another mode. Clearing it on leaving would let the
+		// commander return to the mode the user selected as soon as its failsafe action starts.
 		_output_fault = false;
+		_takeover_fault = false;
+	}
+
+	if (!_use_neural || fw_nn::policy::kIsPlaceholder || !MissionReady()) {
+		_takeover_requested = 0;
 		_reported_observation_fault = fw_nn::ObservationFault::None;
 		_have_last_command = false;
 		_last_step_sample = 0;
@@ -726,6 +811,25 @@ void FixedWingNeuralNetworkControl::Run()
 	}
 
 	_reported_observation_fault = fw_nn::ObservationFault::None;
+
+	// Outside the envelope a PX4 mode takes over. The policy keeps flying until the commander has
+	// switched, then if that takes too long the mode reports itself unable to run, so the failsafe
+	// leaves it.
+	if (_takeover_requested == 0) {
+		if (_outside_envelope) {
+			TakeOver();
+		}
+
+	} else if (!_takeover_fault && (hrt_elapsed_time(&_takeover_requested) > kTakeoverTimeout)) {
+		_takeover_fault = true;
+		/* EVENT
+		 * @description
+		 * The commander did not switch to the mode set by FW_NN_LIM_MODE, for example because it needs a
+		 * pilot or a global position. The mode reports itself unable to run so the failsafe leaves it.
+		 */
+		events::send(events::ID("fw_nn_control_takeover_rejected"), events::Log::Error,
+			     "Neural control: takeover mode not entered, failsafe takes over");
+	}
 
 	if (_output_fault || _mission_completed) {
 		HoldLastCommand();
@@ -797,7 +901,19 @@ int FixedWingNeuralNetworkControl::print_status()
 		PX4_INFO("action %d: role %d, scale %.2f", i, (int)_action_functions[i], (double)_action_scales[i]);
 	}
 
-	PX4_INFO("throttle from %s", _param_fw_nn_thr_man.get() ? "pilot" : "policy");
+	PX4_INFO("throttle from %s%s", _param_fw_nn_thr_man.get() ? "pilot" : "policy",
+		 _param_fw_nn_mot_dis.get() ? ", motors disabled" : "");
+
+	if (_envelope.enabled) {
+		PX4_INFO("envelope: roll %.0f, pitch %.0f to %.0f deg, outside: %d, takeover: %s",
+			 (double)math::degrees(_envelope.roll_max), (double)math::degrees(_envelope.pitch_min),
+			 (double)math::degrees(_envelope.pitch_max), _outside_envelope,
+			 _takeover_fault ? "rejected" : ((_takeover_requested != 0) ? "requested" : "no"));
+
+	} else {
+		PX4_INFO("envelope: disabled");
+	}
+
 	PX4_INFO("mission: %s, %d waypoints, active %d%s", _mission_loading ? "loading" : (_mission_loaded ? "loaded" : "none"),
 		 _waypoint_count, (_waypoint_index >= 0) ? (int)_waypoints[_waypoint_index].sequence : -1,
 		 _mission_completed ? ", completed" : "");
@@ -824,6 +940,8 @@ state as in training, and its actions [aileron, elevator, throttle, yaw] go thro
 mixer to the elevons and motors. The first leg starts where the mode is entered.
 Waypoints are sequenced as in training (FW_NN_WP_RAD, FW_NN_WP_ALT, FW_NN_WP_MISS); after the last
 one the vehicle switches to Hold. With FW_NN_THR_MAN the pilot sets the throttle.
+Outside the attitude envelope (FW_NN_LIM_*) a PX4 flight mode takes over. FW_NN_MOT_DIS keeps
+the motors off for dry tests.
 
 The observation layout is documented in observations.hpp, the action roles and mixer in actions.hpp.
 )DESCR_STR");

@@ -140,6 +140,8 @@ private:
 	void CheckModeRegistration();
 	void ReplyToArmingCheck(int8_t request_id);
 	void CheckObservations();
+	void CheckEnvelope();
+	void TakeOver();
 	void UpdateParameters();
 	void UpdateMission();
 	void LoadNextMissionItem();
@@ -148,7 +150,7 @@ private:
 	float HeightAboveGround() const;
 	void StartMission();
 	void AdvanceWaypoint(fw_nn::WaypointEvent event);
-	void RequestHold();
+	void RequestMode(uint8_t main_mode, uint8_t sub_mode);
 	void Step();
 	void PublishCommands(const fw_nn::ActuatorCommands &commands, hrt_abstime timestamp_sample);
 	void HoldLastCommand();
@@ -192,9 +194,17 @@ private:
 	fw_nn::ObservationFault _observation_fault{fw_nn::ObservationFault::PositionInvalid};
 	// The first fault of an outage, reported once
 	fw_nn::ObservationFault _reported_observation_fault{fw_nn::ObservationFault::None};
-	// A network that produced a non finite output is not trusted again until the mode is left
+	// A network that produced a non finite output is not trusted again until the user selects another mode
 	bool _output_fault{false};
 	hrt_abstime _last_unavailable_report{0};
+
+	// Attitude envelope (FW_NN_LIM_*): whether the current attitude is outside it, checked every
+	// cycle; when it was left in the mode and a PX4 mode was requested; and whether that request was
+	// not followed in time, which reports the mode unable to run so the commander's failsafe takes over
+	fw_nn::AttitudeEnvelope _envelope{};
+	bool _outside_envelope{false};
+	hrt_abstime _takeover_requested{0};
+	bool _takeover_fault{false};
 
 	// Latest observations
 	vehicle_local_position_s _local_position{};
@@ -264,6 +274,12 @@ private:
 		(ParamFloat<px4::params::FW_NN_WP_RAD>) _param_fw_nn_wp_rad,
 		(ParamFloat<px4::params::FW_NN_WP_ALT>) _param_fw_nn_wp_alt,
 		(ParamFloat<px4::params::FW_NN_WP_MISS>) _param_fw_nn_wp_miss,
+		(ParamBool<px4::params::FW_NN_LIM_EN>) _param_fw_nn_lim_en,
+		(ParamFloat<px4::params::FW_NN_LIM_ROLL>) _param_fw_nn_lim_roll,
+		(ParamFloat<px4::params::FW_NN_LIM_PUP>) _param_fw_nn_lim_pup,
+		(ParamFloat<px4::params::FW_NN_LIM_PDN>) _param_fw_nn_lim_pdn,
+		(ParamInt<px4::params::FW_NN_LIM_MODE>) _param_fw_nn_lim_mode,
+		(ParamBool<px4::params::FW_NN_MOT_DIS>) _param_fw_nn_mot_dis,
 		(ParamFloat<px4::params::FW_AIRSPD_TRIM>) _param_fw_airspd_trim
 	)
 };

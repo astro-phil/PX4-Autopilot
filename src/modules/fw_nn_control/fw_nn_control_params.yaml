@@ -100,3 +100,60 @@ parameters:
       min: 0.0
       max: 500.0
       default: 20.0
+    FW_NN_LIM_EN:
+      description:
+        short: Attitude envelope of the neural control
+        long: If enabled, a PX4 flight mode (FW_NN_LIM_MODE) takes over when the roll or pitch leaves the range set by FW_NN_LIM_ROLL, FW_NN_LIM_PUP and FW_NN_LIM_PDN. The mode also cannot be entered outside that range.
+      type: boolean
+      default: 1
+    FW_NN_LIM_ROLL:
+      description:
+        short: Largest roll angle of the neural control
+        long: Bank angle to either side beyond which FW_NN_LIM_MODE takes over, if FW_NN_LIM_EN is set.
+      type: float
+      unit: deg
+      decimal: 1
+      increment: 1.0
+      min: 5.0
+      max: 180.0
+      default: 60.0
+    FW_NN_LIM_PUP:
+      description:
+        short: Highest pitch angle of the neural control
+        long: Pitch angle, nose up, beyond which FW_NN_LIM_MODE takes over, if FW_NN_LIM_EN is set.
+      type: float
+      unit: deg
+      decimal: 1
+      increment: 1.0
+      min: 5.0
+      max: 90.0
+      default: 40.0
+    FW_NN_LIM_PDN:
+      description:
+        short: Lowest pitch angle of the neural control
+        long: Pitch angle, nose down, beyond which FW_NN_LIM_MODE takes over, if FW_NN_LIM_EN is set. Set as a positive angle.
+      type: float
+      unit: deg
+      decimal: 1
+      increment: 1.0
+      min: 5.0
+      max: 90.0
+      default: 40.0
+    FW_NN_LIM_MODE:
+      description:
+        short: Flight mode that takes over outside the attitude envelope
+        long: "Hold, Return and Position require a global position, Altitude and Stabilized a pilot (RC or joystick). If the commander does not switch to the mode within 1 s, the neural control reports itself unable to run and the commander's failsafe takes over."
+      type: enum
+      values:
+        0: Hold
+        1: Return
+        2: Position
+        3: Altitude
+        4: Stabilized
+      default: 0
+    FW_NN_MOT_DIS:
+      description:
+        short: Disable the motors in neural control
+        long: For dry tests on the ground. If enabled, the neural control commands the motors off (disarmed value) while it still runs the policy and drives the elevons. The PX4 modes, including the one that takes over outside the attitude envelope, still drive the motors. Do not fly with this set.
+      type: boolean
+      default: 0

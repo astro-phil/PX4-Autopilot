@@ -143,4 +143,27 @@ static inline ObservationFault check_observations(const ObservationSnapshot &o, 
 	return ObservationFault::None;
 }
 
+// Attitude range the policy may fly in before a PX4 controller takes over [rad]
+struct AttitudeEnvelope {
+	bool enabled;
+	float roll_max; // largest bank angle to either side
+	float pitch_max; // highest pitch, nose up
+	float pitch_min; // lowest pitch, nose down (negative)
+};
+
+// Roll and pitch as Euler angles of the body FRD frame in NED, pitch positive nose up.
+// A non finite angle counts as outside.
+static inline bool outside_envelope(float roll, float pitch, const AttitudeEnvelope &envelope)
+{
+	if (!envelope.enabled) {
+		return false;
+	}
+
+	if (!isfinite(roll) || !isfinite(pitch)) {
+		return true;
+	}
+
+	return (fabsf(roll) > envelope.roll_max) || (pitch > envelope.pitch_max) || (pitch < envelope.pitch_min);
+}
+
 } // namespace fw_nn

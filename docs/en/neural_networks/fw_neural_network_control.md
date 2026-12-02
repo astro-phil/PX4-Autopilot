@@ -55,7 +55,7 @@ Keep the mission within what the policy was trained on: legs of a similar length
 The defaults of `FW_NN_WP_RAD`, `FW_NN_WP_ALT` and `FW_NN_WP_MISS` are the top level of the training curriculum.
 A mission changed in flight takes effect the next time the mode is entered.
 
-The mode is unavailable without a trained policy, a mission with at least one waypoint, a global position, and a home position.
+The mode is unavailable without a trained policy, a mission with at least one waypoint, a global position, and a home position, and while the attitude is outside the [attitude envelope](#attitude-envelope).
 
 ::: info
 The commander keeps the slot of an external mode by its name (`COM_MODEn_HASH`), so the mode keeps its number across reboots.
@@ -120,6 +120,33 @@ The servo slew rate of the training mixer is left to the physical servo.
 With `FW_NN_THR_MAN` enabled, the pilot's throttle stick sets the collective throttle instead of the policy, and the policy keeps control of the elevons and the differential thrust.
 The mode then requires manual control (RC or joystick) and cannot be selected without it.
 
+## Attitude Envelope
+
+With `FW_NN_LIM_EN` enabled (the default) a PX4 flight mode takes over from the policy when the roll or the pitch leaves a set range:
+
+- The roll is beyond `FW_NN_LIM_ROLL` to either side.
+- The pitch is above `FW_NN_LIM_PUP` (nose up) or below `-FW_NN_LIM_PDN` (nose down).
+
+The module then switches to the mode set by `FW_NN_LIM_MODE`: _Hold_ (default), _Return_, _Position_, _Altitude_ or _Stabilized_.
+The policy keeps flying until the commander has switched.
+_Altitude_ and _Stabilized_ need a pilot (RC or joystick), and _Hold_, _Return_ and _Position_ a global position.
+If the commander does not switch within 1 s, for example because the mode needs a pilot and none is connected, the module reports itself unable to run and the commander's [failsafe](../config/safety.md) takes over.
+_Neural Control_ then stays unavailable until another mode is selected, so the commander does not return to it when the failsafe action starts.
+
+_Neural Control_ cannot be entered while the attitude is outside the range.
+Enter it from wings-level flight: a _Hold_ loiter banks the wing, which can be outside a tight roll limit.
+
+## Dry Tests
+
+With `FW_NN_MOT_DIS` enabled the module commands the motors off (their disarmed value), while it still runs the policy and drives the elevons.
+Use it to check the control surface response on the ground, for example by carrying the vehicle along the mission.
+A warning is reported each time the mode is entered with the motors disabled.
+Only the module's own motor commands are affected: the mode that takes over outside the attitude envelope, and every other mode, still drives the motors.
+
+::: warning
+Do not fly with `FW_NN_MOT_DIS` set.
+:::
+
 ## Exporting a Policy
 
 The module is built with a placeholder policy that outputs zero.
@@ -150,7 +177,9 @@ The build fails if the exported policy does not match the sizes the module uses.
 
 The module checks every cycle that the position, attitude, angular velocity and airspeed it feeds the network are valid, recent and finite.
 If they are not, or if the network outputs a value that is not finite, it repeats the last command and reports itself unable to run, so the commander leaves the mode.
-A network that output a non-finite value is not run again until the mode has been left.
+After a non-finite output the mode stays unavailable until another mode is selected.
+
+See also [Attitude Envelope](#attitude-envelope).
 
 ## Logging
 
@@ -171,3 +200,9 @@ The topic is logged with the debug [logging profile](../dev_log/logging.md) (`SD
 | `FW_NN_WP_RAD`    | Waypoint acceptance radius.                                       |
 | `FW_NN_WP_ALT`    | Waypoint altitude tolerance.                                      |
 | `FW_NN_WP_MISS`   | Waypoint miss radius.                                             |
+| `FW_NN_LIM_EN`    | Enable the attitude envelope.                                     |
+| `FW_NN_LIM_ROLL`  | Largest roll angle to either side.                                |
+| `FW_NN_LIM_PUP`   | Highest pitch angle, nose up.                                     |
+| `FW_NN_LIM_PDN`   | Lowest pitch angle, nose down (set positive).                     |
+| `FW_NN_LIM_MODE`  | Flight mode that takes over outside the envelope.                 |
+| `FW_NN_MOT_DIS`   | Motors off in the mode, for dry tests.                            |

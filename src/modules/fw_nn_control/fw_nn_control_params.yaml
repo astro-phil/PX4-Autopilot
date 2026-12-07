@@ -157,3 +157,31 @@ parameters:
         long: For dry tests on the ground. If enabled, the neural control commands the motors off (disarmed value) while it still runs the policy and drives the elevons. The PX4 modes, including the one that takes over outside the attitude envelope, still drive the motors. Do not fly with this set.
       type: boolean
       default: 0
+    FW_NN_DBG_LINE:
+      description:
+        short: Straight line debug flight of the neural control
+        long: "For testing the attitude control. If enabled, the mode ignores the mission and flies a virtual waypoint that stays 80 m ahead on the heading the mode was entered with, at the altitude it was entered at. The horizontal position is not used (the aircraft is taken to be on the line, so only heading drift is corrected), so the mode needs no GNSS fix and no home position: only attitude, airspeed and a vertical position (barometer). Set FW_NN_LIM_MODE to Altitude or Stabilized without GNSS, the other takeover modes need a global position. Takes effect on the next entry into the mode."
+      type: boolean
+      default: 0
+    FW_NN_DBG_ASPD:
+      description:
+        short: Fake airspeed of the straight line debug flight
+        long: "For ground tests only. If FW_NN_DBG_LINE is enabled and this is not negative, the policy is fed this true airspeed instead of the measured one, and the mode no longer needs an airspeed sensor. Use it with the vehicle on the ground, for example with FW_NN_MOT_DIS, to check the control surface response to attitude changes. Set to -1 to use the measured airspeed. Takes effect on the next entry into the mode. Do not fly with this set."
+      type: float
+      unit: m/s
+      decimal: 1
+      increment: 0.5
+      min: -1.0
+      max: 40.0
+      default: -1.0
+    FW_NN_DBG_HAGL:
+      description:
+        short: Fake height above ground of the straight line debug flight
+        long: "For ground tests only. If FW_NN_DBG_LINE is enabled and this is not negative, the policy is fed this height above ground instead of the estimated one. On the ground the estimated height is about 0, far outside what the policy was trained on, which saturates its outputs so they no longer follow the attitude; a cruise height such as 30 m gives the policy the inputs of normal flight. The altitude error to the line still comes from the vertical position. Set to -1 to use the estimated height. Takes effect on the next entry into the mode. Do not fly with this set."
+      type: float
+      unit: m
+      decimal: 1
+      increment: 1.0
+      min: -1.0
+      max: 500.0
+      default: -1.0

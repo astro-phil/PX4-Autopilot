@@ -55,6 +55,9 @@ constexpr char kModeName[] = "Neural Control";
 constexpr hrt_abstime kUnavailableReportInterval = 10_s;
 // Time the commander has to switch to FW_NN_LIM_MODE before the failsafe takes over
 constexpr hrt_abstime kTakeoverTimeout = 1_s;
+// Distance of the virtual waypoint ahead in the straight line debug flight, within the trained leg
+// lengths (60 to 100 m) and beyond the along-track distance cap, so the observation stays constant [m]
+constexpr float kDebugLineDistance = 80.f;
 } // namespace
 
 FixedWingNeuralNetworkControl::FixedWingNeuralNetworkControl() :
@@ -156,6 +159,10 @@ void FixedWingNeuralNetworkControl::UpdateParameters()
 	_envelope.roll_max = math::radians(_param_fw_nn_lim_roll.get());
 	_envelope.pitch_max = math::radians(_param_fw_nn_lim_pup.get());
 	_envelope.pitch_min = -math::radians(_param_fw_nn_lim_pdn.get());
+
+	if (!_use_neural) {
+		LatchDebugParameters();
+	}
 }
 
 void FixedWingNeuralNetworkControl::RegisterMode()
@@ -209,6 +216,11 @@ void FixedWingNeuralNetworkControl::CheckModeRegistration()
 
 bool FixedWingNeuralNetworkControl::MissionReady() const
 {
+	if (_debug_line) {
+		// The straight line debug flight needs no mission, global position or home
+		return true;
+	}
+
 	// Waypoints are projected with the global reference of the local frame, and
 	// altitudes relative to home need the home position
 	return _mission_loaded && (_waypoint_count > 0) && _local_position.xy_global && _local_position.z_global
@@ -253,7 +265,7 @@ void FixedWingNeuralNetworkControl::ReplyToArmingCheck(int8_t request_id)
 			events::send(events::ID("fw_nn_control_outside_envelope"), events::Log::Warning,
 				     "Neural control: attitude outside envelope, mode unavailable");
 
-		} else if (_mission_loaded && (_waypoint_count == 0)) {
+		} else if (!_debug_line && _mission_loaded && (_waypoint_count == 0)) {
 			_last_unavailable_report = hrt_absolute_time();
 			/* EVENT
 			 * @description
@@ -267,10 +279,11 @@ void FixedWingNeuralNetworkControl::ReplyToArmingCheck(int8_t request_id)
 
 	reply.mode_req_angular_velocity = true;
 	reply.mode_req_attitude = true;
-	reply.mode_req_local_position = true;
+	// The straight line debug flight uses no horizontal position, so it runs without GNSS
+	reply.mode_req_local_position = !_debug_line;
 	reply.mode_req_local_alt = true;
-	reply.mode_req_global_position = true;
-	reply.mode_req_home_position = true;
+	reply.mode_req_global_position = !_debug_line;
+	reply.mode_req_home_position = !_debug_line;
 	// Not mode_req_mission: that is navigator's feasibility check for Mission mode, which
 	// requires a landing on fixed-wing. MissionReady() checks what this mode needs.
 	reply.mode_req_mission = false;
@@ -305,10 +318,11 @@ void FixedWingNeuralNetworkControl::CheckObservations()
 		snapshot.angular_velocity[i] = _angular_velocity.xyz[i];
 	}
 
-	snapshot.airspeed_timestamp = _airspeed_validated.timestamp;
-	snapshot.true_airspeed = _airspeed_validated.true_airspeed_m_s;
+	// A fake airspeed is always fresh, so the mode runs without an airspeed sensor or airflow
+	snapshot.airspeed_timestamp = PX4_ISFINITE(_debug_airspeed) ? hrt_absolute_time() : _airspeed_validated.timestamp;
+	snapshot.true_airspeed = TrueAirspeed();
 
-	_observation_fault = fw_nn::check_observations(snapshot, hrt_absolute_time());
+	_observation_fault = fw_nn::check_observations(snapshot, hrt_absolute_time(), !_debug_line);
 }
 
 void FixedWingNeuralNetworkControl::CheckEnvelope()
@@ -460,12 +474,17 @@ bool FixedWingNeuralNetworkControl::WaypointLocal(int index, matrix::Vector3f &w
 
 float FixedWingNeuralNetworkControl::HeightAboveGround() const
 {
+	if (PX4_ISFINITE(_debug_height)) {
+		return _debug_height;
+	}
+
 	if (_local_position.dist_bottom_valid && PX4_ISFINITE(_local_position.dist_bottom)) {
 		return _local_position.dist_bottom;
 	}
 
-	// Without a distance sensor the ground is taken as flat at the home altitude
-	return _home_position.z - _local_position.z;
+	// Without a distance sensor the ground is taken as flat at the home altitude, or without a
+	// home (straight line debug flight) at the origin of the local frame, set on the ground at boot
+	return (_home_position.valid_lpos ? _home_position.z : 0.f) - _local_position.z;
 }
 
 void FixedWingNeuralNetworkControl::StartMission()
@@ -485,6 +504,81 @@ void FixedWingNeuralNetworkControl::StartMission()
 	_entry_position_ned = matrix::Vector3f(_local_position.x, _local_position.y, _local_position.z);
 	_waypoint_approached = false;
 	_mission_completed = false;
+}
+
+void FixedWingNeuralNetworkControl::LatchDebugParameters()
+{
+	_debug_line = _param_fw_nn_dbg_line.get();
+	const float fake_airspeed = _param_fw_nn_dbg_aspd.get();
+	_debug_airspeed = (_debug_line && (fake_airspeed >= 0.f)) ? fake_airspeed : NAN;
+	const float fake_height = _param_fw_nn_dbg_hagl.get();
+	_debug_height = (_debug_line && (fake_height >= 0.f)) ? fake_height : NAN;
+}
+
+float FixedWingNeuralNetworkControl::TrueAirspeed() const
+{
+	return PX4_ISFINITE(_debug_airspeed) ? _debug_airspeed : _airspeed_validated.true_airspeed_m_s;
+}
+
+void FixedWingNeuralNetworkControl::StartDebugLine()
+{
+	_debug_course = matrix::Eulerf(matrix::Quatf(_attitude.q)).psi();
+	_debug_z = _local_position.z;
+	_debug_z_reset_counter = _local_position.z_reset_counter;
+	_mission_completed = false;
+
+	/* EVENT
+	 * @description
+	 * FW_NN_DBG_LINE is set: the mode ignores the mission and holds the heading and altitude it was entered with.
+	 */
+	events::send<int16_t, float>(events::ID("fw_nn_control_debug_line"), events::Log::Warning,
+				     "Neural control: straight line debug flight, heading {1} deg, altitude {2:.1m}",
+				     (int16_t)math::degrees(matrix::wrap_2pi(_debug_course)), -_debug_z);
+
+	if (PX4_ISFINITE(_debug_airspeed)) {
+		/* EVENT
+		 * @description
+		 * FW_NN_DBG_ASPD is set: the policy is fed this airspeed instead of the measured one. For ground tests only.
+		 */
+		events::send<float>(events::ID("fw_nn_control_debug_airspeed"), events::Log::Critical,
+				    "Neural control: fake airspeed {1:.1m/s}, do not fly", _debug_airspeed);
+	}
+
+	if (PX4_ISFINITE(_debug_height)) {
+		/* EVENT
+		 * @description
+		 * FW_NN_DBG_HAGL is set: the policy is fed this height above ground instead of the estimated one. For ground tests only.
+		 */
+		events::send<float>(events::ID("fw_nn_control_debug_height"), events::Log::Critical,
+				    "Neural control: fake height above ground {1:.1m}, do not fly", _debug_height);
+	}
+
+	if (_envelope.enabled && (_param_fw_nn_lim_mode.get() <= 2)) {
+		/* EVENT
+		 * @description
+		 * Hold, Return and Position need a global position. Without GNSS set FW_NN_LIM_MODE to Altitude or Stabilized.
+		 */
+		events::send(events::ID("fw_nn_control_debug_line_takeover"), events::Log::Warning,
+			     "Neural control: FW_NN_LIM_MODE needs a global position");
+	}
+}
+
+bool FixedWingNeuralNetworkControl::DebugLineLeg(matrix::Vector3f &position_ned, matrix::Vector3f &leg_start_ned,
+		matrix::Vector3f &waypoint_ned)
+{
+	// Follow the height resets of the estimator, so the line keeps its altitude above ground
+	if (_local_position.z_reset_counter != _debug_z_reset_counter) {
+		_debug_z += _local_position.delta_z;
+		_debug_z_reset_counter = _local_position.z_reset_counter;
+	}
+
+	// The aircraft is always at the horizontal origin, on the line: only the heading error and the
+	// height error to the line are observed, and the waypoint stays the same distance ahead
+	position_ned = matrix::Vector3f(0.f, 0.f, _local_position.z);
+	leg_start_ned = matrix::Vector3f(0.f, 0.f, _debug_z);
+	waypoint_ned = matrix::Vector3f(kDebugLineDistance * cosf(_debug_course), kDebugLineDistance * sinf(_debug_course),
+					_debug_z);
+	return position_ned.isAllFinite() && waypoint_ned.isAllFinite();
 }
 
 void FixedWingNeuralNetworkControl::AdvanceWaypoint(fw_nn::WaypointEvent event)
@@ -576,43 +670,54 @@ void FixedWingNeuralNetworkControl::Step()
 {
 	const int64_t start = Now();
 
+	matrix::Vector3f position_ned;
+	matrix::Vector3f leg_start_ned;
 	matrix::Vector3f waypoint_ned;
+	float waypoint_airspeed = NAN;
 
-	if (!WaypointLocal(_waypoint_index, waypoint_ned)) {
-		HoldLastCommand();
-		return;
-	}
-
-	const matrix::Vector3f position_ned(_local_position.x, _local_position.y, _local_position.z);
-
-	// Sequence first, as training checks the waypoints before it observes the next step
-	const fw_nn::WaypointEvent event = fw_nn::check_waypoint(position_ned, waypoint_ned, _waypoint_config,
-					   _waypoint_approached);
-
-	if (event != fw_nn::WaypointEvent::None) {
-		AdvanceWaypoint(event);
-
-		if (_mission_completed || !WaypointLocal(_waypoint_index, waypoint_ned)) {
+	if (_debug_line) {
+		if (!DebugLineLeg(position_ned, leg_start_ned, waypoint_ned)) {
 			HoldLastCommand();
 			return;
 		}
+
+	} else {
+		if (!WaypointLocal(_waypoint_index, waypoint_ned)) {
+			HoldLastCommand();
+			return;
+		}
+
+		position_ned = matrix::Vector3f(_local_position.x, _local_position.y, _local_position.z);
+
+		// Sequence first, as training checks the waypoints before it observes the next step
+		const fw_nn::WaypointEvent event = fw_nn::check_waypoint(position_ned, waypoint_ned, _waypoint_config,
+						   _waypoint_approached);
+
+		if (event != fw_nn::WaypointEvent::None) {
+			AdvanceWaypoint(event);
+
+			if (_mission_completed || !WaypointLocal(_waypoint_index, waypoint_ned)) {
+				HoldLastCommand();
+				return;
+			}
+		}
+
+		leg_start_ned = _entry_position_ned;
+
+		if ((_leg_start_index >= 0) && !WaypointLocal(_leg_start_index, leg_start_ned)) {
+			HoldLastCommand();
+			return;
+		}
+
+		waypoint_airspeed = _waypoints[_waypoint_index].airspeed;
 	}
-
-	matrix::Vector3f leg_start_ned = _entry_position_ned;
-
-	if ((_leg_start_index >= 0) && !WaypointLocal(_leg_start_index, leg_start_ned)) {
-		HoldLastCommand();
-		return;
-	}
-
-	const float waypoint_airspeed = _waypoints[_waypoint_index].airspeed;
 
 	fw_nn::ObservationInputs inputs{};
 	inputs.position_ned = position_ned;
 	inputs.velocity_ned = matrix::Vector3f(_local_position.vx, _local_position.vy, _local_position.vz);
 	inputs.attitude = matrix::Quatf(_attitude.q);
 	inputs.angular_velocity_frd = matrix::Vector3f(_angular_velocity.xyz);
-	inputs.true_airspeed = _airspeed_validated.true_airspeed_m_s;
+	inputs.true_airspeed = TrueAirspeed();
 	inputs.leg_start_ned = leg_start_ned;
 	inputs.waypoint_ned = waypoint_ned;
 	inputs.target_airspeed = PX4_ISFINITE(waypoint_airspeed) ? waypoint_airspeed : _param_fw_airspd_trim.get();
@@ -673,7 +778,7 @@ void FixedWingNeuralNetworkControl::Step()
 	debug.timestamp_sample = _angular_velocity.timestamp_sample;
 	debug.observation_size = fw_nn::kObservationSize;
 	debug.action_size = fw_nn::kActionSize;
-	debug.waypoint_index = _waypoints[_waypoint_index].sequence;
+	debug.waypoint_index = _debug_line ? -1 : _waypoints[_waypoint_index].sequence;
 
 	for (int i = 0; i < fixed_wing_neural_control_s::MAX_OBSERVATION_SIZE; i++) {
 		debug.observation[i] = (i < fw_nn::kObservationSize) ? _observation[i] : NAN;
@@ -757,9 +862,19 @@ void FixedWingNeuralNetworkControl::Run()
 		const bool was_neural = _use_neural;
 		_use_neural = (_vehicle_status.nav_state == _mode_id);
 
+		if (!_use_neural) {
+			LatchDebugParameters();
+		}
+
 		if (!was_neural && _use_neural) {
 			ConfigureMode();
-			StartMission();
+
+			if (_debug_line) {
+				StartDebugLine();
+
+			} else {
+				StartMission();
+			}
 
 			if (_param_fw_nn_mot_dis.get()) {
 				/* EVENT
@@ -914,6 +1029,19 @@ int FixedWingNeuralNetworkControl::print_status()
 		PX4_INFO("envelope: disabled");
 	}
 
+	if (_debug_line) {
+		PX4_INFO("straight line debug flight (FW_NN_DBG_LINE): heading %.0f deg, altitude %.1f m",
+			 (double)math::degrees(matrix::wrap_2pi(_debug_course)), (double) - _debug_z);
+
+		if (PX4_ISFINITE(_debug_airspeed)) {
+			PX4_INFO("fake airspeed (FW_NN_DBG_ASPD): %.1f m/s", (double)_debug_airspeed);
+		}
+
+		if (PX4_ISFINITE(_debug_height)) {
+			PX4_INFO("fake height above ground (FW_NN_DBG_HAGL): %.1f m", (double)_debug_height);
+		}
+	}
+
 	PX4_INFO("mission: %s, %d waypoints, active %d%s", _mission_loading ? "loading" : (_mission_loaded ? "loaded" : "none"),
 		 _waypoint_count, (_waypoint_index >= 0) ? (int)_waypoints[_waypoint_index].sequence : -1,
 		 _mission_completed ? ", completed" : "");
@@ -941,7 +1069,8 @@ mixer to the elevons and motors. The first leg starts where the mode is entered.
 Waypoints are sequenced as in training (FW_NN_WP_RAD, FW_NN_WP_ALT, FW_NN_WP_MISS); after the last
 one the vehicle switches to Hold. With FW_NN_THR_MAN the pilot sets the throttle.
 Outside the attitude envelope (FW_NN_LIM_*) a PX4 flight mode takes over. FW_NN_MOT_DIS keeps
-the motors off for dry tests.
+the motors off for dry tests. FW_NN_DBG_LINE replaces the mission with a straight line on the entry
+heading and altitude, without GNSS, to test the attitude control.
 
 The observation layout is documented in observations.hpp, the action roles and mixer in actions.hpp.
 )DESCR_STR");

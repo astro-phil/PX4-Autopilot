@@ -136,6 +136,41 @@ _Neural Control_ then stays unavailable until another mode is selected, so the c
 _Neural Control_ cannot be entered while the attitude is outside the range.
 Enter it from wings-level flight: a _Hold_ loiter banks the wing, which can be outside a tight roll limit.
 
+## Straight Line Debug Flight
+
+With `FW_NN_DBG_LINE` enabled the mode ignores the mission and flies a straight line, to test the attitude control of the policy on its own.
+On entry it takes the current heading and altitude, and keeps a virtual waypoint 80 m ahead on that heading at that altitude: the along-track observation stays saturated, so the waypoint is never reached.
+
+The horizontal position is not used: the vehicle is always taken to be on the line, so the policy only corrects heading and altitude errors, not a sideways drift (for example from wind).
+The mode then needs no GNSS fix, no global position and no home position, only the attitude, the angular velocity, the airspeed and a vertical position (barometer).
+Without a distance sensor or a home position the height above ground is taken from the origin of the local frame, which is set on the ground at boot.
+
+The parameter takes effect the next time the mode is entered.
+A warning is reported each time the mode is entered with it set.
+
+### Fake Airspeed
+
+For tests on the ground, set `FW_NN_DBG_ASPD` to an airspeed (for example the trim airspeed `FW_AIRSPD_TRIM`, 13 to 18 m/s in training) and enable `FW_NN_DBG_LINE`.
+The policy is then fed this airspeed instead of the measured one, and the mode no longer needs an airspeed sensor.
+Combine it with `FW_NN_MOT_DIS` to tilt and turn the vehicle by hand and watch the elevons respond.
+Set `FW_NN_DBG_ASPD` to -1 (the default) to use the measured airspeed.
+
+Also set `FW_NN_DBG_HAGL` to a cruise height, for example 30 m.
+The policy is then fed this height above ground instead of the estimated one.
+On the ground the estimated height is about 0, and its inverse is an observation far outside training: it saturates the outputs, so the elevons stop following the attitude.
+The altitude error to the line still comes from the vertical position, so raising or lowering the vehicle shows up as an altitude error.
+Set `FW_NN_DBG_HAGL` to -1 (the default) to use the estimated height.
+
+Both take effect the next time the mode is entered, and a critical warning is reported each time the mode is entered with either set.
+
+::: warning
+Do not fly with `FW_NN_DBG_ASPD` or `FW_NN_DBG_HAGL` set: the policy cannot see a stall, an overspeed or the ground.
+:::
+
+::: warning
+_Hold_, _Return_ and _Position_ need a global position: without GNSS set `FW_NN_LIM_MODE` to _Altitude_ or _Stabilized_ so the [attitude envelope](#attitude-envelope) can still hand over, and keep a pilot ready to take over.
+:::
+
 ## Dry Tests
 
 With `FW_NN_MOT_DIS` enabled the module commands the motors off (their disarmed value), while it still runs the policy and drives the elevons.
@@ -206,3 +241,6 @@ The topic is logged with the debug [logging profile](../dev_log/logging.md) (`SD
 | `FW_NN_LIM_PDN`   | Lowest pitch angle, nose down (set positive).                     |
 | `FW_NN_LIM_MODE`  | Flight mode that takes over outside the envelope.                 |
 | `FW_NN_MOT_DIS`   | Motors off in the mode, for dry tests.                            |
+| `FW_NN_DBG_LINE`  | Fly a straight line on the entry heading and altitude, no GNSS.   |
+| `FW_NN_DBG_ASPD`  | Fake airspeed for the straight line flight, for ground tests.     |
+| `FW_NN_DBG_HAGL`  | Fake height above ground for the straight line flight.            |

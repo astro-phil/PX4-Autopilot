@@ -59,6 +59,7 @@
 #pragma once
 
 #include <math.h>
+#include <px4_platform_common/defines.h>
 #include <stdint.h>
 
 namespace fw_nn
@@ -117,7 +118,7 @@ static inline bool map_actions(const float actions[kActionSize], const int32_t f
 	for (int i = 0; i < kActionSize; i++) {
 		const float value = scales[i] * actions[i];
 
-		if (!isfinite(value)) {
+		if (!PX4_ISFINITE(value)) {
 			return false;
 		}
 
@@ -146,7 +147,7 @@ static inline float collective(float throttle_action, float trim)
 /** Collective throttle from the pilot's throttle stick, which is -1 at minimum and 1 at maximum */
 static inline float manual_collective(float throttle_stick)
 {
-	return isfinite(throttle_stick) ? clamp(0.5f * (throttle_stick + 1.f), 0.f, 1.f) : 0.f;
+	return PX4_ISFINITE(throttle_stick) ? clamp(0.5f * (throttle_stick + 1.f), 0.f, 1.f) : 0.f;
 }
 
 /**
@@ -157,7 +158,7 @@ static inline ActuatorCommands mix(const ActionRoles &roles, const MixerConfig &
 {
 	float collective_value = 0.f;
 
-	if (isfinite(manual_collective_value)) {
+	if (PX4_ISFINITE(manual_collective_value)) {
 		collective_value = manual_collective_value;
 
 	} else if (roles.has_throttle) {

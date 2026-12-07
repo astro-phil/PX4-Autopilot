@@ -146,6 +146,10 @@ private:
 	void UpdateMission();
 	void LoadNextMissionItem();
 	bool MissionReady() const;
+	void StartDebugLine();
+	void LatchDebugParameters();
+	float TrueAirspeed() const;
+	bool DebugLineLeg(matrix::Vector3f &position_ned, matrix::Vector3f &leg_start_ned, matrix::Vector3f &waypoint_ned);
 	bool WaypointLocal(int index, matrix::Vector3f &waypoint_ned);
 	float HeightAboveGround() const;
 	void StartMission();
@@ -234,6 +238,17 @@ private:
 	bool _waypoint_approached{false};
 	bool _mission_completed{false};
 
+	// Straight line debug flight (FW_NN_DBG_LINE), latched outside the mode so a change applies on the
+	// next entry: the course [rad, NED] and altitude (local z [m]) the mode was entered with
+	bool _debug_line{false};
+	float _debug_course{0.f};
+	float _debug_z{0.f};
+	uint8_t _debug_z_reset_counter{0};
+	// Fake true airspeed of the straight line debug flight (FW_NN_DBG_ASPD) [m/s], NAN for the measured one
+	float _debug_airspeed{NAN};
+	// Fake height above ground of the straight line debug flight (FW_NN_DBG_HAGL) [m], NAN for the estimated one
+	float _debug_height{NAN};
+
 	// The network output of the last step, and the commands sent for it, repeated
 	// while the commander leaves the mode after a fault
 	float _previous_action[fw_nn::kActionSize] {};
@@ -280,6 +295,9 @@ private:
 		(ParamFloat<px4::params::FW_NN_LIM_PDN>) _param_fw_nn_lim_pdn,
 		(ParamInt<px4::params::FW_NN_LIM_MODE>) _param_fw_nn_lim_mode,
 		(ParamBool<px4::params::FW_NN_MOT_DIS>) _param_fw_nn_mot_dis,
+		(ParamBool<px4::params::FW_NN_DBG_LINE>) _param_fw_nn_dbg_line,
+		(ParamFloat<px4::params::FW_NN_DBG_ASPD>) _param_fw_nn_dbg_aspd,
+		(ParamFloat<px4::params::FW_NN_DBG_HAGL>) _param_fw_nn_dbg_hagl,
 		(ParamFloat<px4::params::FW_AIRSPD_TRIM>) _param_fw_airspd_trim
 	)
 };

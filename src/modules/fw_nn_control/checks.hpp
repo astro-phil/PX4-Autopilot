@@ -40,6 +40,7 @@
 #pragma once
 
 #include <math.h>
+#include <px4_platform_common/defines.h>
 #include <stdint.h>
 
 namespace fw_nn
@@ -88,7 +89,7 @@ struct ObservationSnapshot {
 static inline bool all_finite(const float *values, int count)
 {
 	for (int i = 0; i < count; i++) {
-		if (!isfinite(values[i])) {
+		if (!PX4_ISFINITE(values[i])) {
 			return false;
 		}
 	}
@@ -102,9 +103,12 @@ static inline bool fresh(uint64_t now, uint64_t stamp, uint64_t max_age)
 	return (stamp != 0) && ((now <= stamp) || ((now - stamp) <= max_age));
 }
 
-static inline ObservationFault check_observations(const ObservationSnapshot &o, uint64_t now)
+// Without horizontal_required (the straight line debug flight) only the vertical position and
+// velocity are checked: the horizontal ones are not used then, so no GNSS is needed.
+static inline ObservationFault check_observations(const ObservationSnapshot &o, uint64_t now,
+		bool horizontal_required = true)
 {
-	if (!o.xy_valid || !o.z_valid || !o.v_xy_valid || !o.v_z_valid) {
+	if (!o.z_valid || !o.v_z_valid || (horizontal_required && (!o.xy_valid || !o.v_xy_valid))) {
 		return ObservationFault::PositionInvalid;
 	}
 
@@ -112,7 +116,10 @@ static inline ObservationFault check_observations(const ObservationSnapshot &o, 
 		return ObservationFault::PositionStale;
 	}
 
-	if (!all_finite(o.position, 3) || !all_finite(o.velocity, 3)) {
+	const bool vertical_finite = PX4_ISFINITE(o.position[2]) && PX4_ISFINITE(o.velocity[2]);
+	const bool horizontal_finite = all_finite(o.position, 2) && all_finite(o.velocity, 2);
+
+	if (!vertical_finite || (horizontal_required && !horizontal_finite)) {
 		return ObservationFault::PositionNotFinite;
 	}
 
@@ -136,7 +143,7 @@ static inline ObservationFault check_observations(const ObservationSnapshot &o, 
 		return ObservationFault::AirspeedStale;
 	}
 
-	if (!isfinite(o.true_airspeed)) {
+	if (!PX4_ISFINITE(o.true_airspeed)) {
 		return ObservationFault::AirspeedNotFinite;
 	}
 
@@ -159,7 +166,7 @@ static inline bool outside_envelope(float roll, float pitch, const AttitudeEnvel
 		return false;
 	}
 
-	if (!isfinite(roll) || !isfinite(pitch)) {
+	if (!PX4_ISFINITE(roll) || !PX4_ISFINITE(pitch)) {
 		return true;
 	}
 

@@ -13,10 +13,12 @@ param set-default PWM_MAIN_TIM0 -4
 param set-default RC_INPUT_PROTO -1
 
 param set-default IMU_GYRO_RATEMAX 2000
-param set-default MC_PITCHRATE_K 0.4
-param set-default MC_ROLLRATE_K 0.35
-param set-default MC_YAWRATE_K 1.2
-param set-default MC_YAWRATE_MAX 360
+
+# Multicopter defaults; -s skips them silently on builds without the MC stack (fixedwing)
+param set-default -s MC_PITCHRATE_K 0.4
+param set-default -s MC_ROLLRATE_K 0.35
+param set-default -s MC_YAWRATE_K 1.2
+param set-default -s MC_YAWRATE_MAX 360
 param set-default MAV_TYPE 2
 param set-default CA_AIRFRAME 0
 param set-default CA_ROTOR_COUNT 4

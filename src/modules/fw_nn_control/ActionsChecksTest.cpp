@@ -235,6 +235,25 @@ TEST(Checks, EachFault)
 	EXPECT_EQ(check_observations(o, kNow), ObservationFault::AirspeedNotFinite);
 }
 
+TEST(Checks, HorizontalNotRequired)
+{
+	// the straight line debug flight runs without GNSS: no horizontal position or velocity
+	ObservationSnapshot o = good(kNow);
+	o.xy_valid = o.v_xy_valid = false;
+	o.position[0] = NAN;
+	o.velocity[1] = NAN;
+	EXPECT_EQ(check_observations(o, kNow), ObservationFault::PositionInvalid);
+	EXPECT_EQ(check_observations(o, kNow, false), ObservationFault::None);
+
+	// the vertical position is still required
+	o.z_valid = false;
+	EXPECT_EQ(check_observations(o, kNow, false), ObservationFault::PositionInvalid);
+
+	o = good(kNow);
+	o.velocity[2] = NAN;
+	EXPECT_EQ(check_observations(o, kNow, false), ObservationFault::PositionNotFinite);
+}
+
 TEST(ActionsChecksTest, AttitudeEnvelope)
 {
 	const AttitudeEnvelope envelope{true, math::radians(60.f), math::radians(30.f), math::radians(-30.f)};
